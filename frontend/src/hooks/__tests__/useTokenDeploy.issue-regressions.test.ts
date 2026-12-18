@@ -1,0 +1,77 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import { useTokenDeploy } from '../useTokenDeploy';
+import { IPFSService } from '../../services/IPFSService';
+import { StellarService } from '../../services/stellar.service';
+import { TransactionHistoryStorage } from '../../services/TransactionHistoryStorage';
+import { analytics } from '../../services/analytics';
+import { ErrorCode } from '../../types';
+
+vi.mock('../../services/IPFSService');
+vi.mock('../../services/stellar.service');
+vi.mock('../../services/analytics');
+vi.mock('../useAnalytics', () => ({
+  useAnalytics: () => ({
+    trackTokenDeployed: vi.fn(),
+    trackTokenDeployFailed: vi.fn(),
+  }),
+}));
+vi.mock('../useTransactionMonitor', () => ({
+  useTransactionMonitor: () => ({
+    status: 'idle',
+    progress: undefined,
+    startMonitoring: vi.fn(),
+    stopMonitoring: vi.fn(),
+  }),
+}));
+vi.mock('../../services/deploymentStatusApi', () => ({
+  getConfirmationStep: vi.fn(),
+  getDeploymentStatus: vi.fn(),
+}));
+
+const walletAddress = 'GABCDEF1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF12';
+const tokenAddress = 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
+const baseParams = {
+  name: 'Regression Token',
+  symbol: 'RGT',
+  decimals: 7,
+  initialSupply: '1000000',
+  adminWallet: walletAddress,
+};
+const deploymentResult = {
+  tokenAddress,
+  transactionHash: 'regression-transaction-hash',
+};
+const wallet = { connected: true, address: walletAddress, network: 'testnet' as const };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  vi.mocked(analytics.track).mockImplementation(() => {});
+  vi.mocked(StellarService.prototype.isPaused).mockResolvedValue(false);
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
+});
+
+describe('useTokenDeploy issue regressions', () => {
+  it('2494: keeps an IPFS upload failure separate from contract submission', async () => {
+    vi.mocked(IPFSService.prototype.uploadMetadata).mockRejectedValue(new Error('IPFS gateway unavailable'));
+    const { result } = renderHook(() => useTokenDeploy(wallet));
+    const params = {
+      ...baseParams,
+      metadata: {
+        image: new File(['image'], 'token.png', { type: 'image/png' }),
+        description: 'Regression metadata',
+      },
+    };
+
+    await act(async () => {
+      await expect(result.current.deploy(params)).rejects.toMatchObject({
+        code: ErrorCode.IPFS_UPLOAD_FAILED,
+      });
+    });
+
+    expect(result.current.status).toBe('error');
+    expect(result.current.error?.code).toBe(ErrorCode.IPFS_UPLOAD_FAILED);
+    expect(StellarService.prototype.deployToken).not.toHaveBeenCalled();
+  });
+});
