@@ -4,6 +4,7 @@ import { useTokenDeploy } from '../useTokenDeploy';
 import { IPFSService } from '../../services/IPFSService';
 import { StellarService } from '../../services/stellar.service';
 import { TransactionHistoryStorage } from '../../services/TransactionHistoryStorage';
+import { DeploymentRecoveryStorage, type DeploymentCheckpoint } from '../../services/DeploymentRecoveryStorage';
 import { analytics } from '../../services/analytics';
 import { ErrorCode } from '../../types';
 
@@ -98,5 +99,18 @@ describe('useTokenDeploy issue regressions', () => {
 
     expect(result.current.status).toBe('idle');
     expect(result.current.txHash).toBeNull();
+  });
+
+  it('2496: does not expose a recovered checkpoint with an unsupported deployment step', () => {
+    const malformedCheckpoint = {
+      step: 'unknown_step',
+      createdAt: new Date(Date.now() - 60_000).toISOString(),
+      formData: baseParams,
+      network: 'testnet',
+      walletAddress,
+    } as unknown as DeploymentCheckpoint;
+    DeploymentRecoveryStorage.saveCheckpoint(malformedCheckpoint);
+
+    expect(DeploymentRecoveryStorage.getStaleCheckpoint()).toBeNull();
   });
 });
