@@ -74,4 +74,29 @@ describe('useTokenDeploy issue regressions', () => {
     expect(result.current.error?.code).toBe(ErrorCode.IPFS_UPLOAD_FAILED);
     expect(StellarService.prototype.deployToken).not.toHaveBeenCalled();
   });
+
+  it('2495: ignores a deployment completion after the form is reset', async () => {
+    let resolveDeployment!: (value: typeof deploymentResult) => void;
+    vi.mocked(StellarService.prototype.deployToken).mockReturnValue(
+      new Promise(resolve => {
+        resolveDeployment = resolve;
+      }),
+    );
+    const { result } = renderHook(() => useTokenDeploy(wallet));
+
+    act(() => {
+      void result.current.deploy(baseParams).catch(() => {});
+    });
+    await vi.waitFor(() => expect(StellarService.prototype.deployToken).toHaveBeenCalled());
+
+    act(() => result.current.reset());
+    expect(result.current.status).toBe('idle');
+
+    await act(async () => {
+      resolveDeployment(deploymentResult);
+    });
+
+    expect(result.current.status).toBe('idle');
+    expect(result.current.txHash).toBeNull();
+  });
 });
