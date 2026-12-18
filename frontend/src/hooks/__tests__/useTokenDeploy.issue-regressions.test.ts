@@ -113,4 +113,25 @@ describe('useTokenDeploy issue regressions', () => {
 
     expect(DeploymentRecoveryStorage.getStaleCheckpoint()).toBeNull();
   });
+
+  it('2493: retains the uploaded metadata URI in deployment history after reload', async () => {
+    const metadataUri = 'ipfs://QmRegressionMetadata';
+    vi.mocked(IPFSService.prototype.uploadMetadata).mockResolvedValue(metadataUri);
+    vi.mocked(StellarService.prototype.deployToken).mockResolvedValue(deploymentResult);
+    const { result } = renderHook(() => useTokenDeploy(wallet));
+
+    await act(async () => {
+      await result.current.deploy({
+        ...baseParams,
+        metadata: {
+          image: new File(['image'], 'token.png', { type: 'image/png' }),
+          description: 'Metadata that must survive a reload',
+        },
+      });
+    });
+
+    const reloadedHistory = TransactionHistoryStorage.createInstance().getTokens(walletAddress);
+    expect(reloadedHistory).toHaveLength(1);
+    expect(reloadedHistory[0].metadataUri).toBe(metadataUri);
+  });
 });
